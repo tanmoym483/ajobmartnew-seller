@@ -96,3 +96,8 @@ $routes->post('seller/orders/mark-delivered', 'Orders::markDelivered');
 // These two controller actions still need to be implemented.
 $routes->post('seller/orders/generate-label', 'Orders::generateLabel');
 $routes->get('seller/orders/label/(:num)', 'Orders::viewLabel/$1');
+
+$routes->get(
+    'seller/payments',
+    'SellerPayments::index'
+);
