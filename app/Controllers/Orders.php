@@ -1044,6 +1044,15 @@ public function generateLabel()
     // 21. Get newly inserted label ID
     $labelId = (int) $this->db->insertID();
 
+    // Update main order status after successful label generation.
+    $this->db->table('ajobmart_orders')
+        ->where('id', $orderId)
+        ->whereNotIn('order_status', ['cancelled', 'delivered'])
+        ->update([
+            'order_status' => 'processing',
+            'updated_at'   => date('Y-m-d H:i:s'),
+        ]);
+
     // 22. Fetch created label record
     $createdLabel = $this->db->table('ajobmart_seller_order_labels')
         ->where('id', $labelId)
