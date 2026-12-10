@@ -122,30 +122,26 @@ if ($showProductDetails && class_exists(\chillerlan\QRCode\QRCode::class)) {
     ])))->render($qrText);
 }
 
-/* ---------- INVOICE AMOUNTS ---------- */
-
-$subtotal = (float) ($order['subtotal'] ?? 0);
+// INVOICE AMOUNTS
+$subtotal = 0;
+$hasPrices = true;
+foreach ($items as $i => $item) {
+    $price = $item['price'] ?? $item['unit_price'] ?? null;
+    $items[$i]['_price'] = $price;
+    if ($price === null) {
+        $hasPrices = false;
+        continue;
+    }
+    $subtotal += (float) $price * (int) ($item['quantity'] ?? 0);
+}
 
 $shipping = (float) ($order['shipping_charge'] ?? 0);
+$discount = (float) ($order['discount_amount'] ?? 0);
+$tax      = (float) ($order['tax_amount'] ?? 0); // added on top of prices
+$grandTotal = $order['total_amount']
+    ?? ($hasPrices ? $subtotal + $shipping + $tax - $discount : null);
 
-$productWowDiscount = (float) (
-    $order['product_wow_discount'] ?? 0
-);
-
-$cashbackDeduct = (float) (
-    $order['cashback_deduct'] ?? 0
-);
-
-$platformFee = (float) (
-    $order['platform_fee'] ?? 0
-);
-
-// Use the final amount saved during checkout.
-// Do not recalculate the customer's payable amount here.
-$grandTotal = (float) ($order['total_amount'] ?? 0);
-
-$money = static fn ($v): string =>
-    '₹' . number_format((float) $v, 2);
+$money = static fn ($v): string => $v === null ? '-' : '₹' . number_format((float) $v, 2);
 ?>
 
 <div class="label">
@@ -287,43 +283,11 @@ $money = static fn ($v): string =>
         </table>
 
         <table class="totals">
-            <tr>
-                <td>Subtotal</td>
-                <td width="25%"><?= $money($subtotal) ?></td>
-            </tr>
-
-            <?php if ($productWowDiscount > 0): ?>
-            <tr>
-                <td>Product WOW Discount</td>
-                <td>- <?= $money($productWowDiscount) ?></td>
-            </tr>
-            <?php endif; ?>
-
-            <?php if ($cashbackDeduct > 0): ?>
-            <tr>
-                <td>Cashback Used</td>
-                <td>- <?= $money($cashbackDeduct) ?></td>
-            </tr>
-            <?php endif; ?>
-
-            <?php if ($shipping > 0): ?>
-            <tr>
-                <td>Shipping Charge</td>
-                <td><?= $money($shipping) ?></td>
-            </tr>
-            <?php endif; ?>
-
-            <?php if ($platformFee > 0): ?>
-            <tr>
-                <td>Platform Fee</td>
-                <td><?= $money($platformFee) ?></td>
-            </tr>
-            <?php endif; ?>
-
-            <tr class="grand">
-                <td>GRAND TOTAL</td>
-                <td><?= $money($grandTotal) ?></td>
-            </tr>
+            <tr><td>Subtotal</td><td width="22%"><?= $money($hasPrices ? $subtotal : null) ?></td></tr>
+            <?php if ($shipping > 0): ?><tr><td>Shipping</td><td><?= $money($shipping) ?></td></tr><?php endif; ?>
+            <?php if ($tax > 0): ?><tr><td>Tax</td><td><?= $money($tax) ?></td></tr><?php endif; ?>
+            <?php if ($discount > 0): ?><tr><td>Discount</td><td>- <?= $money($discount) ?></td></tr><?php endif; ?>
+            <tr class="grand"><td>GRAND TOTAL</td><td><?= $money($grandTotal) ?></td></tr>
         </table>
     <?php endif; ?>
 
