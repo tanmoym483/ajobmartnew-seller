@@ -820,7 +820,8 @@ public function generateLabel()
             oi.product_image,
             oi.quantity,
             oi.unit_price,
-            oi.line_total
+            oi.line_total,
+            p.sku,
         ')
         ->join(
             'ajobmart_products p',
