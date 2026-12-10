@@ -5,9 +5,9 @@
     <title>Ajobmart Courier Label</title>
 
     <style>
-@page { size: A4 portrait; margin: 8mm; }
+@page { size: A4 portrait; margin: 10mm; }
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; font-family: DejaVu Sans, sans-serif; font-size: 7px; color: #202020; }
+body { margin: 0; padding: 0; font-family: DejaVu Sans, sans-serif; font-size: 7px; color: #202020; }
 
 .label { width: 120mm; margin: 0 auto; border: 1.5px solid #222; padding: 5px; }
 table { width: 100%; border-collapse: collapse; }
@@ -135,11 +135,12 @@ foreach ($items as $i => $item) {
     $subtotal += (float) $price * (int) ($item['quantity'] ?? 0);
 }
 
-$shipping = (float) ($order['shipping_charge'] ?? 0);
-$discount = (float) ($order['discount_amount'] ?? 0);
-$tax      = (float) ($order['tax_amount'] ?? 0); // added on top of prices
-$grandTotal = $order['total_amount']
-    ?? ($hasPrices ? $subtotal + $shipping + $tax - $discount : null);
+$shipping    = (float) ($order['shipping_charge'] ?? 0);
+$platformFee = (float) ($order['platform_fee'] ?? 0);
+$wowDiscount = (float) ($order['product_wow_discount'] ?? 0);
+$cashback    = (float) ($order['cashback_deduct'] ?? 0);
+$grandTotal  = $order['total_amount']
+    ?? ($hasPrices ? $subtotal + $shipping + $platformFee - $wowDiscount - $cashback : null);
 
 $money = static fn ($v): string => $v === null ? '-' : '₹' . number_format((float) $v, 2);
 ?>
@@ -284,9 +285,10 @@ $money = static fn ($v): string => $v === null ? '-' : '₹' . number_format((fl
 
         <table class="totals">
             <tr><td>Subtotal</td><td width="22%"><?= $money($hasPrices ? $subtotal : null) ?></td></tr>
-            <?php if ($shipping > 0): ?><tr><td>Shipping</td><td><?= $money($shipping) ?></td></tr><?php endif; ?>
-            <?php if ($tax > 0): ?><tr><td>Tax</td><td><?= $money($tax) ?></td></tr><?php endif; ?>
-            <?php if ($discount > 0): ?><tr><td>Discount</td><td>- <?= $money($discount) ?></td></tr><?php endif; ?>
+            <?php if ($shipping > 0): ?><tr><td>Shipping Charge</td><td><?= $money($shipping) ?></td></tr><?php endif; ?>
+            <?php if ($platformFee > 0): ?><tr><td>Platform Fee</td><td><?= $money($platformFee) ?></td></tr><?php endif; ?>
+            <?php if ($wowDiscount > 0): ?><tr><td>WOW Discount</td><td>- <?= $money($wowDiscount) ?></td></tr><?php endif; ?>
+            <?php if ($cashback > 0): ?><tr><td>Cashback Used</td><td>- <?= $money($cashback) ?></td></tr><?php endif; ?>
             <tr class="grand"><td>GRAND TOTAL</td><td><?= $money($grandTotal) ?></td></tr>
         </table>
     <?php endif; ?>
