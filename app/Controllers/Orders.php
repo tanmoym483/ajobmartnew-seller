@@ -726,7 +726,8 @@ public function generateLabel()
             o.actual_shipping,
             o.cashback_deduct,
             o.platform_fee,
-            o.total_amount
+            o.total_amount,
+            o.product_wow_discount,
         ')
         ->join(
             'ajobmart_order_items oi',
