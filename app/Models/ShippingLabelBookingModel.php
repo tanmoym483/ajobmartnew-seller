@@ -77,6 +77,7 @@ class ShippingLabelBookingModel extends Model
             'l.label_status',
             'l.generated_at',
             'o.order_number',
+            'o.qr_token',
         ]);
 
         $builder->join(
@@ -114,6 +115,7 @@ class ShippingLabelBookingModel extends Model
                 'l.label_status',
                 'l.generated_at',
                 'o.order_number',
+                'o.qr_token',
                 'o.payment_method',
                 'o.payment_status',
                 'o.order_status',

@@ -713,6 +713,7 @@ public function generateLabel()
         ->select('
             o.id,
             o.order_number,
+            o.qr_token,
             o.user_id,
             o.address_id,
             o.payment_method,
@@ -747,6 +748,13 @@ public function generateLabel()
         return $this->response->setStatusCode(404)->setJSON([
             'status'  => false,
             'message' => 'Order not found or you do not have access to it.',
+        ]);
+    }
+
+    if (empty($order['qr_token'])) {
+        return $this->response->setStatusCode(422)->setJSON([
+            'status'  => false,
+            'message' => 'QR token is missing. Please check the order QR token.',
         ]);
     }
 

@@ -101,3 +101,5 @@ $routes->get(
     'seller/payments',
     'SellerPayments::index'
 );
+
+$routes->get('order/qr/(:segment)', 'OrderQr::details/$1');
