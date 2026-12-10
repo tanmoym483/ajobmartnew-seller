@@ -192,7 +192,12 @@ public function listData()
             l.id,
             l.label_number,
             l.generated_at
-    ";
+
+    ORDER BY
+            o.created_at DESC,
+            o.id DESC
+    "
+    ;
 
     $params = [$sellerId, $sellerId, $sellerId];
 

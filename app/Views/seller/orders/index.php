@@ -568,7 +568,7 @@ $baseOrderUrl = site_url('seller/orders');
             return `
                 <p class="text-center">-<p>
 
-                <!--
+                
                 <button type="button"
                         class="btn btn-sm btn-outline-primary js-view-label"
                         data-id="${orderId}">
@@ -589,14 +589,14 @@ $baseOrderUrl = site_url('seller/orders');
                     <i class="fas fa-truck"></i>
                     Mark Shipped 
                 </button>
-                -->
+                
             `;
         }
 
         if (currentSection === 'shipped') {
             return `
                 <p class="text-center">-<p>
-            <!--
+            
                 <button type="button"
                         class="btn btn-sm btn-outline-primary js-view-label"
                         data-id="${orderId}">
@@ -610,7 +610,7 @@ $baseOrderUrl = site_url('seller/orders');
                     <i class="fas fa-check"></i>
                     Mark Delivered
                 </button>
-                -->
+                
             `;
         }
 
