@@ -102,6 +102,7 @@ public function listData()
     /*
      * Base query: one row per seller/order.
      */
+        
     $baseSql = "
         SELECT
             o.id,
@@ -112,6 +113,7 @@ public function listData()
             o.order_status AS main_order_status,
             o.created_at,
             o.total_amount,
+            o.subtotal,
             o.cashback_deduct,
             o.platform_fee,
 
@@ -133,6 +135,13 @@ public function listData()
             l.id AS label_id,
             l.label_number,
             l.generated_at AS label_generated_at,
+
+            s.courier_code,
+            s.courier_name AS selected_courier_name,
+            s.courier_status,
+            s.selection_reason,
+            s.awb_number,
+            s.booking_status,
 
             CASE
                 WHEN LOWER(o.payment_status) = 'paid'
@@ -165,12 +174,16 @@ public function listData()
             ON f.order_id = o.id
             AND f.seller_id = ?
 
+        LEFT JOIN ajobmart_order_shipments s
+            ON s.order_id = o.id
+            AND s.seller_id = ?
+
         LEFT JOIN ajobmart_seller_order_labels l
             ON l.order_id = o.id
             AND l.seller_id = ?
 
         WHERE o.payment_status IN ('paid', 'pending')
-          AND COALESCE(f.seller_status, 'new') != 'cancelled'
+        AND COALESCE(f.seller_status, 'new') != 'cancelled'
 
         GROUP BY
             o.id,
@@ -180,8 +193,14 @@ public function listData()
             o.payment_status,
             o.order_status,
             o.created_at,
+            o.total_amount,
+            o.subtotal,
+            o.cashback_deduct,
+            o.platform_fee,
+
             u.name,
             u.mobile,
+
             f.seller_status,
             f.courier_name,
             f.tracking_number,
@@ -189,17 +208,25 @@ public function listData()
             f.seller_note,
             f.shipped_at,
             f.delivered_at,
+
             l.id,
             l.label_number,
-            l.generated_at
+            l.generated_at,
 
-    ORDER BY
+            s.courier_code,
+            s.courier_name,
+            s.courier_status,
+            s.selection_reason,
+            s.awb_number,
+            s.booking_status
+
+        ORDER BY
             o.created_at DESC,
             o.id DESC
-    "
-    ;
+    ";
 
-    $params = [$sellerId, $sellerId, $sellerId];
+    $params = [$sellerId, $sellerId, $sellerId, $sellerId];
+
 
     $orders = $this->db->query($baseSql, $params)
         ->getResultArray();
@@ -262,8 +289,7 @@ public function listData()
         $order['seller_subtotal'] =
             (float) $order['seller_subtotal'];
         
-        $order['seller_totalAmount'] =
-            (float) $order['total_amount'];
+        $order['seller_totalAmount'] = (float) $order['seller_subtotal'];
 
         if ($orderSection === $section) {
             $classified[] = $order;
@@ -401,119 +427,110 @@ public function listData()
     /**
      * Update seller-specific status and tracking.
      */
-    public function updateStatus()
-    {
-        $sellerId = $this->sellerId();
+    
+public function updateStatus()
+{
+    $sellerId = $this->sellerId();
 
-        if ($sellerId <= 0) {
-            return $this->response->setStatusCode(401)->setJSON([
-                'status' => false,
-                'message' => 'Please log in.',
-            ]);
-        }
-
-        $orderId = (int) $this->request->getPost('order_id');
-
-        $status = trim(
-            (string) $this->request->getPost('seller_status')
-        );
-
-        $courier = trim(
-            (string) $this->request->getPost('courier_name')
-        );
-
-        $tracking = trim(
-            (string) $this->request->getPost('tracking_number')
-        );
-
-        $trackingUrl = trim(
-            (string) $this->request->getPost('tracking_url')
-        );
-
-        $note = trim(
-            (string) $this->request->getPost('seller_note')
-        );
-
-        $allowedStatuses = [
-            'new',
-            'processing',
-            'shipped',
-            'delivered',
-            'cancelled',
-        ];
-
-        if (
-            $orderId <= 0 ||
-            !in_array($status, $allowedStatuses, true)
-        ) {
-            return $this->response->setStatusCode(422)->setJSON([
-                'status' => false,
-                'message' => 'Invalid order or status.',
-            ]);
-        }
-
-        if (
-            $trackingUrl !== '' &&
-            !filter_var($trackingUrl, FILTER_VALIDATE_URL)
-        ) {
-            return $this->response->setStatusCode(422)->setJSON([
-                'status' => false,
-                'message' => 'Enter a valid tracking URL.',
-            ]);
-        }
-
-        // Verify order ownership before updating.
-        $ownsOrder = $this->db->table('ajobmart_order_items oi')
-            ->join(
-                'ajobmart_products p',
-                'p.id = oi.product_id'
-            )
-            ->where('oi.order_id', $orderId)
-            ->where('p.seller_id', $sellerId)
-            ->countAllResults();
-
-        if (!$ownsOrder) {
-            return $this->response->setStatusCode(404)->setJSON([
-                'status' => false,
-                'message' => 'Order not found or access denied.',
-            ]);
-        }
-
-        $data = [
-            'seller_id' => $sellerId,
-            'order_id' => $orderId,
-            'seller_status' => $status,
-            'courier_name' => $courier ?: null,
-            'tracking_number' => $tracking ?: null,
-            'tracking_url' => $trackingUrl ?: null,
-            'seller_note' => $note ?: null,
-        ];
-
-        $existing = $this->db
-            ->table('ajobmart_seller_order_fulfillments')
-            ->where('seller_id', $sellerId)
-            ->where('order_id', $orderId)
-            ->get()
-            ->getRowArray();
-
-        if ($existing) {
-            $this->db->table('ajobmart_seller_order_fulfillments')
-                ->where('seller_id', $sellerId)
-                ->where('order_id', $orderId)
-                ->update($data);
-        } else {
-            $data['created_at'] = date('Y-m-d H:i:s');
-            $data['updated_at'] = date('Y-m-d H:i:s');
-
-            $this->db->table('ajobmart_seller_order_fulfillments')
-                ->insert($data);
-        }
-
-        return $this->response->setJSON([
-            'status' => true,
-            'message' => 'Seller order status updated successfully.',
+    if ($sellerId <= 0) {
+        return $this->response->setStatusCode(401)->setJSON([
+            'status' => false,
+            'message' => 'Please log in.',
         ]);
     }
+
+    $orderId = (int) $this->request->getPost('order_id');
+    $status = trim((string) $this->request->getPost('seller_status'));
+    $note = trim((string) $this->request->getPost('seller_note'));
+
+    $allowedStatuses = ['new', 'processing', 'cancelled'];
+
+    if (
+        $orderId <= 0 ||
+        !in_array($status, $allowedStatuses, true)
+    ) {
+        return $this->response->setStatusCode(422)->setJSON([
+            'status' => false,
+            'message' => 'Invalid order or status.',
+        ]);
+    }
+
+    if (mb_strlen($note) > 1000) {
+        return $this->response->setStatusCode(422)->setJSON([
+            'status' => false,
+            'message' => 'Seller note cannot exceed 1000 characters.',
+        ]);
+    }
+
+    $ownsOrder = $this->db->table('ajobmart_order_items oi')
+        ->join('ajobmart_products p', 'p.id = oi.product_id')
+        ->where('oi.order_id', $orderId)
+        ->where('p.seller_id', $sellerId)
+        ->countAllResults();
+
+    if (!$ownsOrder) {
+        return $this->response->setStatusCode(404)->setJSON([
+            'status' => false,
+            'message' => 'Order not found or access denied.',
+        ]);
+    }
+
+    $existing = $this->db->table('ajobmart_seller_order_fulfillments')
+        ->where('seller_id', $sellerId)
+        ->where('order_id', $orderId)
+        ->get()
+        ->getRowArray();
+
+    $currentStatus = strtolower(trim(
+        (string) ($existing['seller_status'] ?? 'new')
+    ));
+
+    // Do not allow this general endpoint to reverse dispatch/delivery.
+    if (in_array($currentStatus, ['shipped', 'delivered'], true)) {
+        return $this->response->setStatusCode(422)->setJSON([
+            'status' => false,
+            'message' => 'A shipped or delivered order cannot be changed using this action.',
+        ]);
+    }
+
+    $now = date('Y-m-d H:i:s');
+
+    $data = [
+        'seller_id' => $sellerId,
+        'order_id' => $orderId,
+        'seller_status' => $status,
+        'courier_name' => $existing['courier_name'] ?? null,
+        'tracking_number' => $existing['tracking_number'] ?? null,
+        'tracking_url' => $existing['tracking_url'] ?? null,
+        'seller_note' => $note !== '' ? $note : null,
+        'updated_at' => $now,
+    ];
+
+    if ($existing) {
+        $saved = $this->db->table('ajobmart_seller_order_fulfillments')
+            ->where('seller_id', $sellerId)
+            ->where('order_id', $orderId)
+            ->update($data);
+    } else {
+        $data['created_at'] = $now;
+
+        $saved = $this->db->table('ajobmart_seller_order_fulfillments')
+            ->insert($data);
+    }
+
+    if (!$saved) {
+        return $this->response->setStatusCode(500)->setJSON([
+            'status' => false,
+            'message' => 'Unable to update seller order status.',
+        ]);
+    }
+
+    return $this->response->setJSON([
+        'status' => true,
+        'message' => 'Seller order status updated successfully.',
+    ]);
+}
+
 
     public function markShipped()
 {
@@ -528,36 +545,72 @@ public function listData()
 
     $orderId = (int) $this->request->getPost('order_id');
 
-    $courier = trim(
-        (string) $this->request->getPost('courier_name')
-    );
-
-    $tracking = trim(
-        (string) $this->request->getPost('tracking_number')
-    );
-
-    $trackingUrl = trim(
-        (string) $this->request->getPost('tracking_url')
-    );
-
-    if ($orderId <= 0 || $courier === '' || $tracking === '') {
+    if ($orderId <= 0) {
         return $this->response->setStatusCode(422)->setJSON([
             'status' => false,
-            'message' => 'Order, courier and tracking number are required.',
+            'message' => 'Invalid order.',
         ]);
     }
 
-    if (
-        $trackingUrl !== '' &&
-        !filter_var($trackingUrl, FILTER_VALIDATE_URL)
-    ) {
-        return $this->response->setStatusCode(422)->setJSON([
+    // Confirm this seller owns products in the order.
+    $ownsOrder = $this->db->table('ajobmart_order_items oi')
+        ->join('ajobmart_products p', 'p.id = oi.product_id')
+        ->where('oi.order_id', $orderId)
+        ->where('p.seller_id', $sellerId)
+        ->countAllResults();
+
+    if (!$ownsOrder) {
+        return $this->response->setStatusCode(404)->setJSON([
             'status' => false,
-            'message' => 'Enter a valid tracking URL.',
+            'message' => 'Order not found or access denied.',
         ]);
     }
 
-    // Confirm seller ownership and existing label.
+    // The courier must be the one selected and saved at checkout.
+    $shipment = $this->db->table('ajobmart_order_shipments')
+        ->where('order_id', $orderId)
+        ->where('seller_id', $sellerId)
+        ->get()
+        ->getRowArray();
+
+    if (!$shipment || empty($shipment['courier_code'])) {
+        return $this->response->setStatusCode(422)->setJSON([
+            'status' => false,
+            'message' => 'No courier has been selected for this shipment.',
+        ]);
+    }
+
+    $courierCode = strtolower(trim((string) $shipment['courier_code']));
+    $allowedCouriers = ['india_post', 'dtdc', 'shadowfax'];
+
+    if (!in_array($courierCode, $allowedCouriers, true)) {
+        return $this->response->setStatusCode(422)->setJSON([
+            'status' => false,
+            'message' => 'Invalid selected courier.',
+        ]);
+    }
+
+    if (($shipment['courier_status'] ?? '') === 'pending_review') {
+        return $this->response->setStatusCode(422)->setJSON([
+            'status' => false,
+            'message' => 'Courier selection is still awaiting review.',
+        ]);
+    }
+
+    // An actual carrier booking must exist before dispatch.
+    $awbNumber = trim((string) ($shipment['awb_number'] ?? ''));
+    $bookingStatus = strtolower(trim(
+        (string) ($shipment['booking_status'] ?? '')
+    ));
+
+    if ($awbNumber === '' || $bookingStatus !== 'booked') {
+        return $this->response->setStatusCode(422)->setJSON([
+            'status' => false,
+            'message' => 'The selected courier shipment has not been booked or its AWB has not been assigned yet.',
+        ]);
+    }
+
+    // Require the Ajobmart seller label as the packing/order document.
     $label = $this->db->table('ajobmart_seller_order_labels')
         ->where('seller_id', $sellerId)
         ->where('order_id', $orderId)
@@ -567,23 +620,7 @@ public function listData()
     if (!$label) {
         return $this->response->setStatusCode(422)->setJSON([
             'status' => false,
-            'message' => 'Generate the shipping label before dispatch.',
-        ]);
-    }
-
-    $ownsOrder = $this->db->table('ajobmart_order_items oi')
-        ->join(
-            'ajobmart_products p',
-            'p.id = oi.product_id'
-        )
-        ->where('oi.order_id', $orderId)
-        ->where('p.seller_id', $sellerId)
-        ->countAllResults();
-
-    if (!$ownsOrder) {
-        return $this->response->setStatusCode(404)->setJSON([
-            'status' => false,
-            'message' => 'Order not found or access denied.',
+            'message' => 'Generate the Ajobmart shipping label before dispatch.',
         ]);
     }
 
@@ -597,7 +634,7 @@ public function listData()
     if (
         $fulfillment &&
         in_array(
-            $fulfillment['seller_status'],
+            strtolower((string) $fulfillment['seller_status']),
             ['shipped', 'delivered', 'cancelled'],
             true
         )
@@ -608,16 +645,26 @@ public function listData()
         ]);
     }
 
+    $courierName = trim((string) ($shipment['courier_name'] ?? ''));
+
+    if ($courierName === '') {
+        $courierName = ucwords(str_replace('_', ' ', $courierCode));
+    }
+
+    $now = date('Y-m-d H:i:s');
+
     $data = [
         'seller_id' => $sellerId,
         'order_id' => $orderId,
         'seller_status' => 'shipped',
-        'courier_name' => $courier,
-        'tracking_number' => $tracking,
-        'tracking_url' => $trackingUrl ?: null,
-        'shipped_at' => date('Y-m-d H:i:s'),
-        'updated_at' => date('Y-m-d H:i:s'),
+        'courier_name' => $courierName,
+        'tracking_number' => $awbNumber,
+        'tracking_url' => null,
+        'shipped_at' => $now,
+        'updated_at' => $now,
     ];
+
+    $this->db->transStart();
 
     if ($fulfillment) {
         $this->db->table('ajobmart_seller_order_fulfillments')
@@ -625,15 +672,32 @@ public function listData()
             ->where('order_id', $orderId)
             ->update($data);
     } else {
-        $data['created_at'] = date('Y-m-d H:i:s');
+        $data['created_at'] = $now;
 
         $this->db->table('ajobmart_seller_order_fulfillments')
             ->insert($data);
     }
 
+    $this->db->table('ajobmart_order_shipments')
+        ->where('id', $shipment['id'])
+        ->update([
+            'booking_status' => 'shipped',
+        ]);
+
+    $this->db->transComplete();
+
+    if ($this->db->transStatus() === false) {
+        return $this->response->setStatusCode(500)->setJSON([
+            'status' => false,
+            'message' => 'Unable to update shipment status.',
+        ]);
+    }
+
     return $this->response->setJSON([
         'status' => true,
         'message' => 'Order marked as shipped successfully.',
+        'courier_name' => $courierName,
+        'tracking_number' => $awbNumber,
     ]);
 }
 
@@ -657,6 +721,19 @@ public function markDelivered()
         ]);
     }
 
+    $ownsOrder = $this->db->table('ajobmart_order_items oi')
+        ->join('ajobmart_products p', 'p.id = oi.product_id')
+        ->where('oi.order_id', $orderId)
+        ->where('p.seller_id', $sellerId)
+        ->countAllResults();
+
+    if (!$ownsOrder) {
+        return $this->response->setStatusCode(404)->setJSON([
+            'status' => false,
+            'message' => 'Order not found or access denied.',
+        ]);
+    }
+
     $fulfillment = $this->db
         ->table('ajobmart_seller_order_fulfillments')
         ->where('seller_id', $sellerId)
@@ -664,21 +741,44 @@ public function markDelivered()
         ->get()
         ->getRowArray();
 
-    if (!$fulfillment || $fulfillment['seller_status'] !== 'shipped') {
+    if (
+        !$fulfillment ||
+        strtolower((string) $fulfillment['seller_status']) !== 'shipped'
+    ) {
         return $this->response->setStatusCode(422)->setJSON([
             'status' => false,
             'message' => 'Only shipped orders can be marked as delivered.',
         ]);
     }
 
+    $now = date('Y-m-d H:i:s');
+
+    $this->db->transStart();
+
     $this->db->table('ajobmart_seller_order_fulfillments')
         ->where('seller_id', $sellerId)
         ->where('order_id', $orderId)
         ->update([
             'seller_status' => 'delivered',
-            'delivered_at' => date('Y-m-d H:i:s'),
-            'updated_at' => date('Y-m-d H:i:s'),
+            'delivered_at' => $now,
+            'updated_at' => $now,
         ]);
+
+    $this->db->table('ajobmart_order_shipments')
+        ->where('order_id', $orderId)
+        ->where('seller_id', $sellerId)
+        ->update([
+            'booking_status' => 'delivered',
+        ]);
+
+    $this->db->transComplete();
+
+    if ($this->db->transStatus() === false) {
+        return $this->response->setStatusCode(500)->setJSON([
+            'status' => false,
+            'message' => 'Unable to update delivery status.',
+        ]);
+    }
 
     return $this->response->setJSON([
         'status' => true,
@@ -732,7 +832,7 @@ public function generateLabel()
             o.cashback_deduct,
             o.platform_fee,
             o.total_amount,
-            o.product_wow_discount,
+            o.product_wow_discount
         ')
         ->join(
             'ajobmart_order_items oi',
@@ -754,6 +854,43 @@ public function generateLabel()
         return $this->response->setStatusCode(404)->setJSON([
             'status'  => false,
             'message' => 'Order not found or you do not have access to it.',
+        ]);
+    }
+
+    $shipment = $this->db->table('ajobmart_order_shipments')
+    ->where('order_id', $orderId)
+    ->where('seller_id', $sellerId)
+    ->get()
+    ->getRowArray();
+
+    if (!$shipment || empty($shipment['courier_code'])) {
+        return $this->response->setStatusCode(422)->setJSON([
+            'status' => false,
+            'message' => 'No courier has been selected yet. Please wait for courier review.',
+        ]);
+    }
+
+    $courierCode = strtolower(trim(
+        (string) $shipment['courier_code']
+    ));
+
+    $allowedCouriers = [
+        'india_post',
+        'dtdc',
+        'shadowfax',
+    ];
+
+    if (!in_array($courierCode, $allowedCouriers, true)) {
+        return $this->response->setStatusCode(422)->setJSON([
+            'status' => false,
+            'message' => 'Invalid selected courier.',
+        ]);
+    }
+
+    if (($shipment['courier_status'] ?? '') === 'pending_review') {
+        return $this->response->setStatusCode(422)->setJSON([
+            'status' => false,
+            'message' => 'Courier selection is awaiting review.',
         ]);
     }
 
@@ -807,7 +944,11 @@ public function generateLabel()
     if ($existingLabel) {
 
         // Ensure admin booking exists
-        $bookingId = $bookingModel->createFromLabel($existingLabel);
+        $bookingId = null;
+
+        if ($courierCode === 'india_post') {
+            $bookingId = $bookingModel->createFromLabel($existingLabel);
+        }
 
         return $this->response->setJSON([
             'status'       => true,
@@ -827,7 +968,7 @@ public function generateLabel()
             oi.quantity,
             oi.unit_price,
             oi.line_total,
-            p.sku,
+            p.sku
         ')
         ->join(
             'ajobmart_products p',
@@ -905,7 +1046,9 @@ public function generateLabel()
     // total_amount already includes platform_fee
     $orderTotalAmount = (float) $order['total_amount'];
 
-    // COD amount = complete customer payable amount
+    // This is an internal Ajobmart label.
+    // Do not assign the complete order COD amount to every seller parcel.
+    $sellerCodAmount = 0;
     $sellerCodAmount = $isCod ? $orderTotalAmount : 0;
 
     // 15. Prepare label data
@@ -1082,7 +1225,18 @@ public function generateLabel()
     }
 
     // 23. Automatically create admin shipping booking
-    $bookingId = $bookingModel->createFromLabel($createdLabel);
+    $bookingId = null;
+
+    if ($courierCode === 'india_post') {
+        $bookingId = $bookingModel->createFromLabel($createdLabel);
+    }
+
+    if ($courierCode !== 'india_post') {
+        return $this->response->setStatusCode(422)->setJSON([
+            'status' => false,
+            'message' => 'Official DTDC and Shadowfax booking is not integrated yet. Please use the selected courier booking workflow when it becomes available.',
+        ]);
+    }
 
     // 24. Final response
     return $this->response->setJSON([

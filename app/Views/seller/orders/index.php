@@ -279,48 +279,35 @@ $baseOrderUrl = site_url('seller/orders');
                 </div>
 
                 <div class="modal-body">
-
                     <input type="hidden"
-                           name="order_id"
-                           id="shippedOrderId">
+                        name="order_id"
+                        id="shippedOrderId">
 
                     <div class="alert alert-info">
-                        Enter the courier and tracking details before
-                        marking this order as shipped.
+                        The courier and tracking number are assigned through the
+                        selected courier booking. You cannot change them here.
                     </div>
 
                     <div class="form-group">
-                        <label>Courier Name <span class="text-danger">*</span></label>
-
+                        <label>Selected Courier</label>
                         <input type="text"
-                               name="courier_name"
-                               id="courierName"
-                               class="form-control"
-                               placeholder="e.g. India Post"
-                               required>
+                            id="shippedCourierDisplay"
+                            class="form-control"
+                            readonly>
                     </div>
 
                     <div class="form-group">
-                        <label>Tracking Number <span class="text-danger">*</span></label>
-
+                        <label>AWB / Consignment Number</label>
                         <input type="text"
-                               name="tracking_number"
-                               id="trackingNumber"
-                               class="form-control"
-                               placeholder="Enter tracking number"
-                               required>
+                            id="shippedAwbDisplay"
+                            class="form-control"
+                            readonly>
                     </div>
 
-                    <div class="form-group">
-                        <label>Tracking URL (optional)</label>
-
-                        <input type="url"
-                               name="tracking_url"
-                               id="trackingUrl"
-                               class="form-control"
-                               placeholder="https://...">
-                    </div>
-
+                    <p class="text-muted mb-0">
+                        Confirm only after the parcel has actually been handed over
+                        to the courier.
+                    </p>
                 </div>
 
                 <div class="modal-footer">
@@ -524,116 +511,164 @@ $baseOrderUrl = site_url('seller/orders');
     }
 
     function labelActions(order) {
-        const orderId = Number(order.id || order.order_id || 0);
+    const orderId = Number(order.id || order.order_id || 0);
 
-        if (!orderId) return '';
+    if (!orderId) return '';
 
-        const labelExists = Boolean(
-            order.label_id || order.label_number
-        );
+    const courierCode = String(order.courier_code || '').toLowerCase().trim();
+    const courierName = String(
+        order.selected_courier_name || order.courier_name || ''
+    ).trim();
 
+    const courierStatus = String(
+        order.courier_status || ''
+    ).toLowerCase().trim();
+
+    const labelExists = Boolean(
+        order.label_id || order.label_number
+    );
+
+    // Courier has not been selected or is awaiting admin review.
+    if (!courierCode || courierStatus === 'pending_review') {
         if (currentSection === 'pending') {
-
-            if (!Number(order.label_eligible)) {
-                return `
-                    <button type="button"
-                            class="btn btn-sm btn-outline-secondary"
-                            disabled
-                            title="Online payment must be completed first">
-                        <i class="fas fa-lock"></i>
-                        Payment Pending
-                    </button>
-                `;
-            }
-
-            if (labelExists) {
-                return `
-                    <span class="badge badge-info">
-                        Label already generated
-                    </span>
-                `;
-            }
-
             return `
-                <button type="button"
-                        class="btn btn-sm btn-primary js-generate-label"
-                        data-id="${orderId}">
-                    <i class="fas fa-file-pdf"></i>
-                    Generate Label
-                </button>
+                <span class="badge badge-warning">
+                    Awaiting Courier Review
+                </span>
             `;
         }
-
-        if (currentSection === 'rd') {
-            return `
-                <p class="text-center">-<p>
-
-                
-                <button type="button"
-                        class="btn btn-sm btn-outline-primary js-view-label"
-                        data-id="${orderId}">
-                    <i class="fas fa-eye"></i>
-                    View Label
-                </button>
-
-                <button type="button"
-                        class="btn btn-sm btn-outline-secondary js-print-label"
-                        data-id="${orderId}">
-                    <i class="fas fa-print"></i>
-                    Print
-                </button>
-
-                <button type="button"
-                        class="btn btn-sm btn-success js-mark-shipped"
-                        data-id="${orderId}">
-                    <i class="fas fa-truck"></i>
-                    Mark Shipped 
-                </button>
-                
-            `;
-        }
-
-        if (currentSection === 'shipped') {
-            return `
-                <p class="text-center">-<p>
-            
-                <button type="button"
-                        class="btn btn-sm btn-outline-primary js-view-label"
-                        data-id="${orderId}">
-                    <i class="fas fa-eye"></i>
-                    View Label
-                </button>
-                
-                <button type="button"
-                        class="btn btn-sm btn-success js-mark-delivered"
-                        data-id="${orderId}">
-                    <i class="fas fa-check"></i>
-                    Mark Delivered
-                </button>
-                
-            `;
-        }
-
-        if (currentSection === 'delivered') {
-            return `
-                <button type="button"
-                        class="btn btn-sm btn-outline-primary js-view-label"
-                        data-id="${orderId}">
-                    <i class="fas fa-eye"></i>
-                    View Label
-                </button>
-
-                <button type="button"
-                        class="btn btn-sm btn-outline-secondary js-print-label"
-                        data-id="${orderId}">
-                    <i class="fas fa-print"></i>
-                    Print
-                </button>
-            `;
-        }
-
-        return '';
     }
+
+    if (currentSection === 'pending') {
+
+        if (!Number(order.label_eligible)) {
+            return `
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary"
+                        disabled>
+                    <i class="fas fa-lock"></i>
+                    Payment Pending
+                </button>
+            `;
+        }
+
+        if (labelExists) {
+            return `
+                <span class="badge badge-info">
+                    Internal Label Generated
+                </span>
+            `;
+        }
+
+        // India Post: generate Ajobmart label for the existing
+        // shipping-admin manual booking workflow.
+        if (courierCode === 'india_post') {
+            return `
+                <div>
+                    <div class="aj-order-muted mb-1">
+                        Courier: ${escapeHtml(courierName || 'India Post')}
+                    </div>
+
+                    <button type="button"
+                            class="btn btn-sm btn-primary js-generate-label"
+                            data-id="${orderId}">
+                        <i class="fas fa-file-pdf"></i>
+                        Generate Label
+                    </button>
+                </div>
+            `;
+        }
+
+        // DTDC and Shadowfax require their actual booking APIs
+        // before official carrier labels can be generated.
+        if (courierCode === 'dtdc' || courierCode === 'shadowfax') {
+            return `
+                <div>
+                    <div class="aj-order-muted mb-1">
+                        Courier: ${escapeHtml(courierName || courierCode)}
+                    </div>
+
+                    <span class="badge badge-secondary">
+                        Carrier API integration pending
+                    </span>
+                </div>
+            `;
+        }
+
+        return `
+            <span class="badge badge-warning">
+                Courier configuration required
+            </span>
+        `;
+    }
+
+    if (currentSection === 'rd') {
+        return `
+            <div class="aj-order-muted mb-1">
+                ${escapeHtml(courierName || 'Selected courier')}
+            </div>
+
+            <button type="button"
+                    class="btn btn-sm btn-outline-primary js-view-label"
+                    data-id="${orderId}">
+                <i class="fas fa-eye"></i>
+                View Label
+            </button>
+
+            <button type="button"
+                    class="btn btn-sm btn-outline-secondary js-print-label"
+                    data-id="${orderId}">
+                <i class="fas fa-print"></i>
+                Print
+            </button>
+
+            <button type="button"
+                    class="btn btn-sm btn-success js-mark-shipped"
+                    data-id="${orderId}">
+                <i class="fas fa-truck"></i>
+                Mark Shipped
+            </button>
+        `;
+    }
+
+    if (currentSection === 'shipped') {
+        return `
+            <button type="button"
+                    class="btn btn-sm btn-outline-primary js-view-label"
+                    data-id="${orderId}">
+                <i class="fas fa-eye"></i>
+                View Label
+            </button>
+
+            <button type="button"
+                    class="btn btn-sm btn-success js-mark-delivered"
+                    data-id="${orderId}">
+                <i class="fas fa-check"></i>
+                Mark Delivered
+            </button>
+        `;
+    }
+
+    if (currentSection === 'delivered') {
+        return `
+            <button type="button"
+                    class="btn btn-sm btn-outline-primary js-view-label"
+                    data-id="${orderId}">
+                <i class="fas fa-eye"></i>
+                View Label
+            </button>
+
+            <button type="button"
+                    class="btn btn-sm btn-outline-secondary js-print-label"
+                    data-id="${orderId}">
+                <i class="fas fa-print"></i>
+                Print
+            </button>
+        `;
+    }
+
+    return '';
+}
 
     function renderOrders() {
         const keyword = searchInput.value.trim().toLowerCase();
@@ -728,7 +763,7 @@ $baseOrderUrl = site_url('seller/orders');
                     <td>${Number(order.seller_total_quantity || 0)}</td>
 
                     <td>
-                        <strong>${money(order.seller_totalAmount)}</strong>
+                        <strong>${money(order.seller_subtotal)}</strong>
                     </td>
 
                     <td>${paymentLabel(order)}</td>
@@ -901,14 +936,26 @@ $baseOrderUrl = site_url('seller/orders');
         }
 
         if (shippedOpenButton) {
-            document.getElementById('shippedOrderId').value =
-                shippedOpenButton.dataset.id;
+            const orderId = shippedOpenButton.dataset.id;
+
+            const order = currentOrders.find(function (item) {
+                return Number(item.id || item.order_id) === Number(orderId);
+            });
+
+            if (!order) {
+                showMessage('Order information not found.', 'danger');
+                return;
+            }
 
             shippedForm.reset();
 
-            // Restore the selected order ID after resetting the form.
-            document.getElementById('shippedOrderId').value =
-                shippedOpenButton.dataset.id;
+            document.getElementById('shippedOrderId').value = orderId;
+
+            document.getElementById('shippedCourierDisplay').value =
+                order.selected_courier_name || order.courier_name || '—';
+
+            document.getElementById('shippedAwbDisplay').value =
+                order.awb_number || 'Not assigned';
 
             $('#markShippedModal').modal('show');
             return;
