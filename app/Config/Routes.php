@@ -102,4 +102,14 @@ $routes->get(
     'SellerPayments::index'
 );
 
+$routes->get('seller/profile', 'SellerProfile::index');
+
+$routes->post('seller/profile/save-business', 'SellerProfile::saveBusiness');
+
+$routes->post('seller/profile/address/save', 'SellerProfile::saveAddress');
+$routes->post('seller/profile/address/delete', 'SellerProfile::deleteAddress');
+$routes->post('seller/profile/address/default', 'SellerProfile::setDefaultAddress');
+
+$routes->post('seller/profile/bank/save', 'SellerProfile::saveBankDetails');
+
 $routes->get('order/qr/(:segment)', 'OrderQr::details/$1');

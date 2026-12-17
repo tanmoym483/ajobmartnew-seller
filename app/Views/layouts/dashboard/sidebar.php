@@ -39,8 +39,8 @@
         </a>
 
         <a href="<?= site_url('seller/profile') ?>"
-           class="aj-nav-link">
-            <i class="fa-solid fa-store"></i> Store Profile
+            class="aj-nav-link <?= service('uri')->getSegment(2) === 'profile' ? 'active' : '' ?>">
+                <i class="fa-solid fa-store"></i> Store Profile
         </a>
 
         <a href="<?= site_url('seller/settings') ?>"
